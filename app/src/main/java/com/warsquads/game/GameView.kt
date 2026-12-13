@@ -75,7 +75,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private var thread: Thread? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tones = ToneGenerator(AudioManager.STREAM_MUSIC, 65)
-    var onChatRequested: (() -> Unit)? = null
+    var onChatRequested: (() -> kotlin.Unit)? = null
     private var adminOpen = false
     private var godMode = false
     private var showFps = false

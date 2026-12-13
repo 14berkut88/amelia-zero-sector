@@ -24,7 +24,7 @@ class MainActivity : Activity() {
         val input = EditText(this).apply {
             hint = "Введите команду, например /dev"
             inputType = InputType.TYPE_CLASS_TEXT
-            singleLine = true
+            setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_DONE
         }
         val dialog = AlertDialog.Builder(this)
