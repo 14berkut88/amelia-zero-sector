@@ -450,7 +450,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         fun amount(default: Int) = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 9999) ?: default
         return when (cmd) {
             "/dev" -> { adminOpen = true; "ADMIN ACCESS GRANTED" }
-            "/give" -> { supply = (supply + amount(500)).coerceAtMost(9999).toFloat(); "СНАБЖЕНИЕ: ${supply.toInt()}" }
+            "/give" -> { supply = (supply + amount(500)).coerceAtMost(9999f).toFloat(); "СНАБЖЕНИЕ: ${supply.toInt()}" }
             "/spawn" -> { repeat(amount(1).coerceAtMost(30)) { spawn(TEAM_PLAYER, TYPES[0], 260f + Random.nextInt(0, 100), 760f + Random.nextInt(0, 100)) }; "ОТРЯД СОЗДАН" }
             "/enemy" -> { repeat(amount(1).coerceAtMost(30)) { spawn(TEAM_ENEMY, TYPES[0], 2100f + Random.nextInt(-60, 60), 760f + Random.nextInt(-60, 60)) }; "ПРОТИВНИКИ СОЗДАНЫ" }
             "/heal" -> { units.filter { it.team == TEAM_PLAYER }.forEach { it.hp = it.type.hp }; "ЛИЧНЫЙ СОСТАВ ВОССТАНОВЛЕН" }
