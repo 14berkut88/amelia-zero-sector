@@ -485,3 +485,18 @@ func _input(event: InputEvent) -> void:
             camera.zoom *= Vector2(1.1, 1.1)
         elif event.keycode == KEY_E:
             camera.zoom *= Vector2(0.9, 0.9)
+
+func _draw_unit(pos: Vector2, unit_color: Color, label: String) -> void:
+    draw_circle(pos, 19.0, Color(0.03, 0.025, 0.025, 0.85))
+    draw_circle(pos, 14.0, unit_color)
+    draw_circle(pos + Vector2(0, -2), 5.0, Color(0.16, 0.06, 0.05))
+    draw_arc(pos, 22.0, 0.0, TAU, 32, unit_color.lightened(0.25), 2.0)
+    draw_string(
+        ThemeDB.fallback_font,
+        pos + Vector2(-5, 35),
+        label,
+        HORIZONTAL_ALIGNMENT_LEFT,
+        30,
+        14,
+        Color(1.0, 0.72, 0.65)
+    )
