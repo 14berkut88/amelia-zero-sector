@@ -398,7 +398,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                             val w = screenToWorld(x, y)
                             val tapped = units.filter { distance(it.x, it.y, w.first, w.second) < it.type.radius + 18f }.minByOrNull { distance(it.x, it.y, w.first, w.second) }
                             if (tapped != null && tapped.team == TEAM_PLAYER) {
-                                if (!(event.metaState and KeyEvent.META_SHIFT_ON) != 0) units.forEach { it.selected = false }
+                                if ((event.metaState and KeyEvent.META_SHIFT_ON) == 0) units.forEach { it.selected = false }
                                 tapped.selected = true; updateSelectedCount()
                             } else if (selectedCount > 0) issueOrder(w.first, w.second, tapped)
                         }
