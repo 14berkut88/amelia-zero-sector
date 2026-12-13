@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -140,7 +141,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             synchronized(lock) { update(dt) }
             val canvas = holder.lockCanvas()
             if (canvas != null) {
-                try { synchronized(lock) { draw(canvas) } }
+                try { synchronized(lock) { drawFrame(canvas) } }
                 finally { holder.unlockCanvasAndPost(canvas) }
             }
             val spent = (System.nanoTime() - now) / 1_000_000
@@ -397,7 +398,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                             val w = screenToWorld(x, y)
                             val tapped = units.filter { distance(it.x, it.y, w.first, w.second) < it.type.radius + 18f }.minByOrNull { distance(it.x, it.y, w.first, w.second) }
                             if (tapped != null && tapped.team == TEAM_PLAYER) {
-                                if (!event.isShiftPressed) units.forEach { it.selected = false }
+                                if (!(event.metaState and KeyEvent.META_SHIFT_ON) != 0) units.forEach { it.selected = false }
                                 tapped.selected = true; updateSelectedCount()
                             } else if (selectedCount > 0) issueOrder(w.first, w.second, tapped)
                         }
@@ -436,7 +437,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         paint.style = Paint.Style.FILL; paint.color = color; paint.textSize = size; paint.textAlign = align
         c.drawText(value, x, y, paint); paint.textAlign = Paint.Align.LEFT
     }
-    private fun draw(c: Canvas) {
+    private fun drawFrame(c: Canvas) {
         c.drawColor(Color.rgb(10, 13, 17)); c.save(); c.scale(scale, scale)
         // World viewport
         c.save(); c.clipRect(0f, HUD_H, viewW, viewH - PANEL_H); c.translate(-camX, -camY)
