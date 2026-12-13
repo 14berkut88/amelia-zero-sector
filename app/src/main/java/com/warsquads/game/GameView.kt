@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -72,6 +74,15 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     @Volatile private var running = false
     private var thread: Thread? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tones = ToneGenerator(AudioManager.STREAM_MUSIC, 65)
+    var onChatRequested: (() -> Unit)? = null
+    private var adminOpen = false
+    private var godMode = false
+    private var showFps = false
+    private var fpsValue = 0
+    private var fpsFrames = 0
+    private var fpsClock = 0L
+    private var lastSoundAt = 0L
     private val path = Path()
     private var scale = 1f
     private var viewW = 1280f
@@ -208,6 +219,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
     private fun update(dt: Float) {
         updateEffects(dt)
+        fpsFrames++
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - fpsClock >= 1000L) { fpsValue = fpsFrames; fpsFrames = 0; fpsClock = nowMs }
         if (state != PLAYING) { endTimer += dt; return }
         supply = min(9999f, supply + (4f + owned(TEAM_PLAYER) * 3f) * dt)
         enemySupply += (3.5f + level * .9f + owned(TEAM_ENEMY) * 2.5f) * dt
@@ -278,7 +292,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             } else if (canShootBase) {
                 if (u.cooldown <= 0f) {
                     u.cooldown = u.type.cooldown
-                    if (u.team == TEAM_PLAYER) enemyBaseHp -= u.type.damage else playerBaseHp -= u.type.damage
+                    if (u.team == TEAM_PLAYER) enemyBaseHp -= u.type.damage else if (!godMode) playerBaseHp -= u.type.damage
                     shots.add(Shot(u.x, u.y, enemyBaseX, baseY, .11f, Color.rgb(255, 190, 100)))
                 }
             } else {
@@ -295,6 +309,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     }
 
     private fun shoot(shooter: Unit, target: Unit) {
+        playShotSound(shooter.type.kind)
         shooter.cooldown = shooter.type.cooldown
         val coverFactor = if (target.cover) .58f else 1f
         val armorFactor = when {
@@ -367,6 +382,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 MotionEvent.ACTION_DOWN -> {
                     downX = x; downY = y; lastX = x; lastY = y; dragging = false; selecting = false; uiButton = -1
                     if (state != PLAYING) { if (endTimer > .8f) newGame(if (state == WON) level + 1 else level); return true }
+                    if (RectF(viewW - 116f, 8f, viewW - 12f, 70f).contains(x, y)) { uiButton = 99; return true }
+                    if (adminOpen) { uiButton = 98; return true }
                     if (y >= viewH - PANEL_H) {
                         val idx = (0..6).firstOrNull { buttonRect(it).contains(x, y) } ?: -1
                         uiButton = idx
@@ -388,6 +405,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     lastX = x; lastY = y
                 }
                 MotionEvent.ACTION_UP -> {
+                    if (uiButton == 99) { onChatRequested?.invoke(); return true }
+                    if (uiButton == 98) { handleAdminTap(x, y); return true }
                     if (uiButton >= 0) { handleButton(uiButton); return true }
                     if (state == PLAYING && y < viewH - PANEL_H) {
                         if (selecting) {
@@ -408,6 +427,55 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             }
         }
         return true
+    }
+
+
+    private fun playShotSound(kind: Int) {
+        val now = System.currentTimeMillis()
+        if (now - lastSoundAt < 45L) return
+        lastSoundAt = now
+        val tone = when (kind) {
+            K_SNIPER -> ToneGenerator.TONE_PROP_BEEP2
+            K_ROCKET, K_TANK -> ToneGenerator.TONE_PROP_NACK
+            K_MG -> ToneGenerator.TONE_PROP_BEEP
+            else -> ToneGenerator.TONE_PROP_ACK
+        }
+        tones.startTone(tone, if (kind == K_MG) 45 else 85)
+    }
+
+    fun executeCommand(raw: String): String {
+        synchronized(lock) {
+        val parts = raw.trim().split(Regex("\\s+"))
+        val cmd = parts.firstOrNull()?.lowercase() ?: return "ПУСТАЯ КОМАНДА"
+        fun amount(default: Int) = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 9999) ?: default
+        return when (cmd) {
+            "/dev" -> { adminOpen = true; "ADMIN ACCESS GRANTED" }
+            "/give" -> { supply = (supply + amount(500)).coerceAtMost(9999).toFloat(); "СНАБЖЕНИЕ: ${supply.toInt()}" }
+            "/spawn" -> { repeat(amount(1).coerceAtMost(30)) { spawn(TEAM_PLAYER, TYPES[0], 260f + Random.nextInt(0, 100), 760f + Random.nextInt(0, 100)) }; "ОТРЯД СОЗДАН" }
+            "/enemy" -> { repeat(amount(1).coerceAtMost(30)) { spawn(TEAM_ENEMY, TYPES[0], 2100f + Random.nextInt(-60, 60), 760f + Random.nextInt(-60, 60)) }; "ПРОТИВНИКИ СОЗДАНЫ" }
+            "/heal" -> { units.filter { it.team == TEAM_PLAYER }.forEach { it.hp = it.type.hp }; "ЛИЧНЫЙ СОСТАВ ВОССТАНОВЛЕН" }
+            "/capture" -> { points.forEach { it.owner = TEAM_PLAYER; it.progress = -1f }; "СЕКТОР ПОД КОНТРОЛЕМ" }
+            "/god" -> { godMode = !godMode; "GOD MODE: ${if (godMode) "ON" else "OFF"}" }
+            "/fps" -> { showFps = !showFps; "FPS DISPLAY: ${if (showFps) "ON" else "OFF"}" }
+            "/help" -> "/dev /give [n] /spawn [n] /enemy [n] /heal /capture /god /fps"
+            else -> "НЕИЗВЕСТНАЯ КОМАНДА. ВВЕДИ /help"
+        }
+        }
+    }
+
+    private fun handleAdminTap(x: Float, y: Float) {
+        val cx = viewW / 2f
+        val top = (viewH - 490f) / 2f
+        val row = ((y - top - 82f) / 54f).toInt()
+        when (row) {
+            0 -> executeCommand("/give 500")
+            1 -> executeCommand("/spawn 5")
+            2 -> executeCommand("/heal")
+            3 -> executeCommand("/capture")
+            4 -> executeCommand("/god")
+            5 -> executeCommand("/fps")
+            else -> adminOpen = false
+        }
     }
 
     private fun updateSelectedCount() { selectedCount = units.count { it.selected } }
@@ -444,6 +512,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         drawWorld(c)
         c.restore()
         drawTopHud(c); drawBottomHud(c)
+        if (adminOpen) drawAdmin(c)
         if (selecting) { paint.color = Color.argb(55, 80, 220, 205); paint.style = Paint.Style.FILL; c.drawRect(dragRect, paint); paint.color = Color.rgb(90, 240, 220); paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; c.drawRect(dragRect, paint); paint.style = Paint.Style.FILL }
         if (state != PLAYING) drawEnd(c)
         c.restore()
@@ -529,6 +598,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         drawBar(c, viewW - 210f, 69f, viewW - 18f, 77f, enemyBaseHp / (1400f + level * 180f), teamColor(1), true)
         text(c, "НАША БАЗА", 220f, 62f, 15f, Color.LTGRAY)
         text(c, "ВРАЖЕСКИЙ УЗЕЛ", viewW - 220f, 62f, 15f, Color.LTGRAY, Paint.Align.RIGHT)
+        paint.color = Color.rgb(45, 78, 66)
+        c.drawRoundRect(RectF(viewW - 116f, 8f, viewW - 12f, 65f), 7f, 7f, paint)
+        text(c, "ЧАТ / DEV", viewW - 64f, 42f, 17f, Color.rgb(135, 255, 180), Paint.Align.CENTER)
+        if (showFps) text(c, "FPS $fpsValue", viewW - 130f, 86f, 14f, Color.YELLOW, Paint.Align.RIGHT)
     }
 
     private fun drawBar(c: Canvas, l: Float, t: Float, r: Float, b: Float, k: Float, color: Int, reverse: Boolean) {
@@ -559,6 +632,26 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             }
         }
         text(c, "Выбрано: $selectedCount  •  Тап: выбор/приказ • Рамка: выделение • Два пальца: камера", 16f, top + 47f, 15f, Color.LTGRAY)
+    }
+
+
+    private fun drawAdmin(c: Canvas) {
+        val w = min(560f, viewW - 40f)
+        val h = 490f
+        val l = (viewW - w) / 2f
+        val t = (viewH - h) / 2f
+        paint.color = Color.argb(238, 7, 17, 15); c.drawRoundRect(l, t, l + w, t + h, 12f, 12f, paint)
+        paint.color = Color.rgb(75, 190, 125); paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f
+        c.drawRoundRect(l, t, l + w, t + h, 12f, 12f, paint); paint.style = Paint.Style.FILL
+        text(c, "НИИ-4 // ADMIN TERMINAL", l + 22f, t + 38f, 23f, Color.rgb(125, 245, 160))
+        text(c, "КОМАНДНЫЙ ДОСТУП РАЗРАБОТЧИКА", l + 22f, t + 63f, 13f, Color.LTGRAY)
+        val labels = listOf(" +500 СНАБЖЕНИЯ", "СОЗДАТЬ 5 БОЙЦОВ", "ВОССТАНОВИТЬ ОТРЯД", "ЗАХВАТИТЬ ВСЕ ТОЧКИ", "GOD MODE: ${if (godMode) "ON" else "OFF"}", "FPS: ${if (showFps) "ON" else "OFF"}", "ЗАКРЫТЬ МЕНЮ")
+        labels.forEachIndexed { i, label ->
+            val yy = t + 82f + i * 54f
+            paint.color = if (i == 6) Color.rgb(90, 48, 42) else Color.rgb(25, 55, 42)
+            c.drawRoundRect(l + 18f, yy, l + w - 18f, yy + 44f, 6f, 6f, paint)
+            text(c, label, l + 32f, yy + 29f, 17f, Color.rgb(165, 245, 180))
+        }
     }
 
     private fun drawEnd(c: Canvas) {
